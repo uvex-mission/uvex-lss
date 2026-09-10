@@ -96,7 +96,7 @@ def build_lya_background(uvex, kr):
         In e/s
     '''
     # Placeholder
-    ly_spec_rate = kr * np.zeros(len(uvex.WAVE_BINS)) + 0.01 * u.electron / u.s
+    ly_spec_rate = kr * np.zeros(len(uvex.WAVE_BINS)) * u.electron / u.s
     
     return ly_spec_rate
 
