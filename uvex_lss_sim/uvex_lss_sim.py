@@ -248,6 +248,96 @@ class LSS():
         snr *= np.sqrt(n_frames)
     
         return snr
+        
+    def get_exposure(self, snr=5., wave=None):
+        """
+        Get the required exposure time in a single observation to detect a
+        source to a given SNR at a given wavelength
+
+        Parameters
+        ----------
+        snr : float
+            Desired signal-to-noise ratio
+        
+        wave : Quantity
+            The wavelength at which to calculate the exposure time, optional
+            If specified, the function returns a value per provided wavelength,
+            otherwise an exposure time per pixel.
+        
+        Returns
+        -------
+        exptime : float array
+            The required exposure time in seconds for each source
+        """
+        if not (snr > 0):
+            raise ValueError("snr must be positive.")
+        # Load appropriate read noise and dark current from telescope
+        dark_current = self.telescope.DARK_CURRENT.value
+        read_noise = self.telescope.READ_NOISE.value
+        npix = self.telescope.NPIX_LSS
+        
+        # Trigger generation of count rates if necessary
+        if len(self.source_count_rate) < 1: self._calc_source_count_rate()
+        if len(self.background_count_rate) < 1: self._calc_background_count_rate()
+        
+        if wave is not None:
+            if not isinstance(wave, u.quantity.Quantity):
+                raise ValueError("wave must be a Quantity.")
+            if wave.size > 1:
+                ind = [np.argmin(np.abs(self.telescope.WAVE_BINS - w)) for w in wave]
+            else:
+                ind = np.argmin(np.abs(self.telescope.WAVE_BINS - wave))
+
+            src_rate = self.source_count_rate[:,ind]
+            bkg_rate = self.background_count_rate[:,ind]
+        else:
+            src_rate = self.source_count_rate
+            bkg_rate = self.background_count_rate
+        
+        # Get the required single-exposure time
+        exptime = self._calc_exposure(snr, src_rate.value,
+                                      bkg_rate.value + dark_current,
+                                      read_noise, npix)
+        
+        return exptime
+    
+    def get_frames(self, snr=5., wave=None):
+        """
+        Get the required number of standard UVEX spectroscopy frames (1800s each) 
+        to detect a source to a given SNR
+        
+        Parameters
+        ----------
+        snr : float
+            Desired signal-to-noise ratio
+        
+        wave : Quantity
+            The wavelength at which to calculate the exposure time, optional
+            If specified, the function returns a value per provided wavelength,
+            otherwise a number of frames per pixel.
+        
+        Returns
+        -------
+        n_frames : int array
+            The required number of frames for each source
+        """
+        if not (snr > 0):
+            raise ValueError("snr must be positive.")
+        
+        # Get the required number of standard frames
+        snr_per_frame = self.get_snr(self.lss_exposure, n_frames=1)
+        n_frames = np.ceil((snr / snr_per_frame)**2).astype(int)
+        
+        if wave is not None:
+            if not isinstance(wave, u.quantity.Quantity):
+                raise ValueError("wave must be a Quantity.")
+            if wave.size > 1:
+                ind = [np.argmin(np.abs(self.telescope.WAVE_BINS - w)) for w in wave]
+            else:
+                ind = np.argmin(np.abs(self.telescope.WAVE_BINS - wave))
+            n_frames = n_frames[:,ind]
+        
+        return n_frames
     
     def make_spectrum(self, source_rate, background_rate):
         '''
