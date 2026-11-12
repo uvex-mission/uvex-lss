@@ -6,6 +6,7 @@ import warnings
 
 from astropy.time import Time
 import astropy.units as u
+from astropy.io import fits
 
 from synphot import Empirical1D, SpectralElement
 from synphot.models import ConstFlux1D
@@ -61,7 +62,8 @@ class UVEX_LSS():
         self.NPIX_LSS = float(self.config['uvex']['NPIX_LSS']['value'])
         
         self.SLIT_THROUGHPUT = float(self.config['uvex']['LSS_SLIT_THROUGHPUT']['value'])
-        self.GAP_SIZE = 100 # pixels, not currently in uvex_response
+        self.GAP_SIZE = float(self.config['geometry']['lss_gap_x']['value']) * u.mm
+        self.SLIT_WIDTH = float(self.config['geometry']['slit_width']['value']) * u.arcsec
         
         # Additional background scaling term not currently in uvex_response
         self.scattered_light_scaling_lya = 0.5
@@ -69,40 +71,35 @@ class UVEX_LSS():
         self.scattered_light_scaling_galactic = 0.5
         
         # Load in filter bandpasses from uvex_response generated config as SpectralElement objects
-        lss_data = np.genfromtxt(os.path.join(caldb_dir, 'lss_bandpass.txt'))
+        with fits.open(os.path.join(caldb_dir, 'lss_bandpass.fits')) as hdul:
+            lss_data = hdul[1].data
         self.lss_bandpass = SpectralElement(Empirical1D,
-                                            points = lss_data[:,0], lookup_table = lss_data[:,1])
+                                            points = lss_data['WAVELENGTH'], 
+                                            lookup_table = lss_data['THROUGHPUT'])
         
         # Lyman-alpha response for background contribution
-        lss_lyman_data = np.genfromtxt(os.path.join(caldb_dir, 'lss_bandpass_lyman.txt'))
+        with fits.open(os.path.join(caldb_dir, 'lss_bandpass_lyman_dispersed.fits')) as hdul:
+            lss_lyman_data = hdul[1].data
         self.lss_lyman_bandpass = SpectralElement(Empirical1D,
-                                                  points = lss_lyman_data[:,0], lookup_table = lss_lyman_data[:,1])
+                                                  points = lss_lyman_data['WAVELENGTH'], 
+                                                  lookup_table = lss_lyman_data['THROUGHPUT'])
         
-        # Load inputs from dispersion file
-        dispersion_data = np.genfromtxt(os.path.join(caldb_dir, 'lss_dispersion_R2000.txt'),
-                                        skip_header=2)
+        # Load inputs from pixel mapping file
+        with fits.open(os.path.join(caldb_dir, 'lss_pixel_map.fits')) as hdul:
+            lss_pixel_map = hdul[1].data
         
         # Define pixel spectral bins
-        wave = dispersion_data[:, 0]
-        dispersion = dispersion_data[:,2]
-        self.SLIT_WIDTH = dispersion_data[:,3][0] * u.arcsec
+        self.DET_BINS = lss_pixel_map['DETID']
+        self.WAVE_BINS = lss_pixel_map['WAVELENGTH'] * u.nm
+        self.RESOLUTION = lss_pixel_map['RESOLUTION']
         
-        # Bins in the gap between detectors are still included
-        # Zero response in the chip gap is implemented later
-        wave_bins = np.zeros(4096 * 2 + self.GAP_SIZE)
-
-        last_wave = wave[0]
-        for b in np.arange(len(wave_bins)):
-            bin_disper = np.interp(last_wave, wave, dispersion)
-            bin_wave = last_wave + bin_disper
-            wave_bins[b] = bin_wave
-            last_wave = bin_wave
-        self.WAVE_BINS = wave_bins*10*u.AA
-        
-        # LSF resolution
-        r = dispersion_data[:,4]
-        self.RESOLUTION = np.mean((wave*10) / r)*u.AA
-
+        self.LSF = np.mean(self.WAVE_BINS / self.RESOLUTION)
+        self.BIN_WIDTHS = np.zeros(len(self.WAVE_BINS)) * u.nm
+        for i in [0, 1]:
+            this_det = self.WAVE_BINS[self.DET_BINS == i]
+            widths = np.diff(this_det)
+            widths = np.append(widths, widths[-1])
+            self.BIN_WIDTHS[i*4096:(1+i)*4096] = widths
 
     @property
     def AREA(self):

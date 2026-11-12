@@ -6,7 +6,6 @@ from astropy.time import Time
 from astropy.coordinates import SkyCoord
 from astropy.stats import signal_to_noise_oir_ccd
 from astropy.convolution import convolve, Gaussian1DKernel
-from astropy.utils.masked import Masked
 
 from synphot import SourceSpectrum, SpectralElement, Observation
 from synphot.models import Empirical1D
@@ -80,6 +79,13 @@ class LSS():
         '''
         return self.telescope.WAVE_BINS
 
+    @property
+    def DET_BINS(self):
+        '''
+            Detector ID per pixel - from UVEX_LSS
+        '''
+        return self.telescope.DET_BINS
+
     # Functions
     def get_info(self):
         '''
@@ -112,6 +118,10 @@ class LSS():
         '''
         if self.source is None:
             raise ValueError("No source defined. Please use set_source() to define the input source.")
+            
+        # Get the wavelength bins for each separate detector
+        det0bins = self.telescope.WAVE_BINS[self.telescope.DET_BINS == 0]
+        det1bins = self.telescope.WAVE_BINS[self.telescope.DET_BINS == 1]
         
         lss_rate = np.zeros((len(self.source),len(self.telescope.WAVE_BINS)))
         for i, s in enumerate(self.source):
@@ -120,22 +130,18 @@ class LSS():
                 # If spectrum sampling is higher than UVEX resolution,
                 # then convolve to the UVEX resolution
                 input_dlam = np.mean(s.waveset[1:] - s.waveset[:-1])
-                if input_dlam < self.telescope.RESOLUTION:
+                if input_dlam < self.telescope.LSF:
                     # Define the kernel with stddev in input bin units
-                    kernel = Gaussian1DKernel(stddev = self.telescope.RESOLUTION / 2.355 / input_dlam)
+                    kernel = Gaussian1DKernel(stddev = self.telescope.LSF / 2.355 / input_dlam)
                     new_flux = convolve(s(s.waveset), kernel=kernel)
                     new_source = SourceSpectrum(Empirical1D, points=s.waveset, lookup_table=new_flux)
                     s = new_source
         
-            # TODO: Make this more efficient
-            lss_obs = Observation(s, self.telescope.lss_bandpass,
-                                  binset=self.telescope.WAVE_BINS, force='extrap')
-            lss_rate[i] = lss_obs.sample_binned(flux_unit='count', area=self.telescope.AREA).value
-        
-        # Set chip gap to zero
-        mask_chip = np.full(lss_rate.shape, False)
-        mask_chip[:, 4096:4096+self.telescope.GAP_SIZE] = True
-        lss_rate = Masked(lss_rate, mask=mask_chip)
+            # To correctly handle the chip gap, we need to treat the two detector wave bins separately
+            for j, dbins in enumerate([det0bins, det1bins]):
+                # TODO: Make this more efficient
+                lss_obs = Observation(s, self.telescope.lss_bandpass, binset=dbins, force='extrap')
+                lss_rate[i][j*4096:(1+j)*4096] = lss_obs.sample_binned(flux_unit='count', area=self.telescope.AREA).value
 
         self.source_count_rate = lss_rate * u.electron / u.s
 

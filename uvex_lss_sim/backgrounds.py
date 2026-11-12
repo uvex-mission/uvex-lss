@@ -11,7 +11,8 @@ from scipy.interpolate import RectBivariateSpline
 
 from astropy.coordinates import SkyCoord, get_sun, GeocentricTrueEcliptic
 import astropy.units as u
-from astropy.utils.masked import Masked
+from astropy.constants import h, c
+
 
 background_dir = os.path.join(os.path.dirname(__file__), 'background_data')
 
@@ -38,13 +39,17 @@ def make_background(uvex, coord, obstime, kr):
     Returns
     -------
     background_rate : arr
-        An array of the background in e/s for each spectral bin
+        An array of the per-pixel background in e/s for each spectral bin
     """
+    # Get the wavelength bins for each separate detector
+    det0bins = uvex.WAVE_BINS[uvex.DET_BINS == 0]
+    det1bins = uvex.WAVE_BINS[uvex.DET_BINS == 1]
+    
     sky_coord = coord.icrs
     gal_coord = coord.galactic
 
     # Lya background in e/s
-    lya_background = build_lya_background(uvex, kr)
+    lya_background = make_lya_spec(uvex, kr)
     
     # Get Zodiacal light and Galactic background spectra
     zodi_spec = make_zodi_spec(uvex, sky_coord, obstime)
@@ -54,14 +59,17 @@ def make_background(uvex, coord, obstime, kr):
     zodi_rate = np.zeros((n_back,len(uvex.WAVE_BINS)))
     gal_rate = np.zeros((n_back,len(uvex.WAVE_BINS)))
     for i in range(n_back):
-        # TODO: Make this more efficient
-        lss_zodi = Observation(zodi_spec[i], uvex.lss_bandpass, binset=uvex.WAVE_BINS, force='extrap')
-        zodi_rate[i] = lss_zodi.sample_binned(flux_unit='count', area=uvex.AREA).value
-        
-        if i < coord.size:
-            # Only generate multiple gal_rate if multiple coordinates are present
-            lss_galactic = Observation(galactic_spec[i], uvex.lss_bandpass, binset=uvex.WAVE_BINS, force='extrap')
-            gal_rate[i] = lss_galactic.sample_binned(flux_unit='count', area=uvex.AREA).value
+        # To correctly handle the chip gap, we need to treat the two detector wave bins separately
+        for j, dbins in enumerate([det0bins, det1bins]):
+            # TODO: Make this more efficient
+            lss_zodi = Observation(zodi_spec[i], uvex.lss_bandpass, binset=dbins, force='extrap')
+            zodi_rate[i][j*4096:(1+j)*4096] = lss_zodi.sample_binned(flux_unit='count', area=uvex.AREA).value
+            
+            if i < coord.size:
+                # Only generate multiple gal_rate if multiple coordinates are present
+                lss_galactic = Observation(galactic_spec[i], uvex.lss_bandpass, binset=dbins, force='extrap')
+                gal_rate[i][j*4096:(1+j)*4096] = lss_galactic.sample_binned(flux_unit='count', area=uvex.AREA).value
+            else: gal_rate[i] = gal_rate[0]
     
     zodi_rate *= u.electron / u.s
     gal_rate *= u.electron / u.s
@@ -69,16 +77,11 @@ def make_background(uvex, coord, obstime, kr):
     # Sum backgrounds together
     spec_npix = uvex.NPIX_LSS * uvex.SLIT_WIDTH / u.arcsec
     bgd_rate = spec_npix * (lya_background + gal_rate + zodi_rate)
-
-    # Set chip gap to zero
-    mask_chip = np.full(bgd_rate.shape, False)
-    mask_chip[:, 4096:4096+uvex.GAP_SIZE] = True
-    bgd_rate = Masked(bgd_rate, mask=mask_chip)
     
     return bgd_rate
 
 
-def build_lya_background(uvex, kr):
+def make_lya_spec(uvex, kr=None):
     '''
     Builds the Ly-alpha background for the spectrometer
     
@@ -95,8 +98,22 @@ def build_lya_background(uvex, kr):
     lya_background : Spectrum
         In e/s
     '''
-    # Placeholder
-    ly_spec_rate = kr * np.zeros(len(uvex.WAVE_BINS)) * u.electron / u.s
+    # Calculate line flux
+    if kr is None: kr = uvex.lya_kr
+    
+    mean = 1216 * u.AA
+    ph_ergs = (h * c / mean).to(u.erg) / u.ph
+    R = kr*1e3 * 3.15e-17 * u.erg / u.cm**2 / u.s / u.arcsec**2
+    R_pixel = R * uvex.PIXEL
+    ph_flux = R_pixel / ph_ergs # In ph / s / cm2
+    
+    # Apply scattered light scaling
+    ph_flux *= (1. + uvex.scattered_light_scaling_lya)
+    ly_rate = uvex.AREA * ph_flux
+    
+    # Distribute the photon rate across the lyman-alpha response
+    response = uvex.lss_lyman_bandpass(uvex.WAVE_BINS)
+    ly_spec_rate = (ly_rate * response * uvex.BIN_WIDTHS.to(u.AA)).value * u.electron / u.s
     
     return ly_spec_rate
 
