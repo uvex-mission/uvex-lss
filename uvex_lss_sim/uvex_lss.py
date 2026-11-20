@@ -73,16 +73,16 @@ class UVEX_LSS():
         # Load in filter bandpasses from uvex_response generated config as SpectralElement objects
         with fits.open(os.path.join(caldb_dir, 'lss_bandpass.fits')) as hdul:
             lss_data = hdul[1].data
-        self.lss_bandpass = SpectralElement(Empirical1D,
-                                            points = lss_data['WAVELENGTH'], 
-                                            lookup_table = lss_data['THROUGHPUT'])
+        self.lss_bandpass = self.SLIT_THROUGHPUT * SpectralElement(Empirical1D,
+                                                    points = lss_data['WAVELENGTH'], 
+                                                    lookup_table = lss_data['THROUGHPUT'])
         
         # Lyman-alpha response for background contribution
         with fits.open(os.path.join(caldb_dir, 'lss_bandpass_lyman_dispersed.fits')) as hdul:
             lss_lyman_data = hdul[1].data
-        self.lss_lyman_bandpass = SpectralElement(Empirical1D,
-                                                  points = lss_lyman_data['WAVELENGTH'], 
-                                                  lookup_table = lss_lyman_data['THROUGHPUT'])
+        self.lss_lyman_bandpass = self.SLIT_THROUGHPUT * SpectralElement(Empirical1D,
+                                                        points = lss_lyman_data['WAVELENGTH'], 
+                                                        lookup_table = lss_lyman_data['THROUGHPUT'])
         
         # Load inputs from pixel mapping file
         with fits.open(os.path.join(caldb_dir, 'lss_pixel_map.fits')) as hdul:

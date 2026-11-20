@@ -211,7 +211,7 @@ class LSS():
             Exposure time.
             Defaults to a standard exposure of 1800s.
         
-        frames : int
+        n_frames : int
             Number of exposures to add. Defaults to 1.
         
         Returns
@@ -224,7 +224,7 @@ class LSS():
         if not isinstance(exptime, u.quantity.Quantity):
             raise ValueError("Exptime must be a Quantity.")
         if not isinstance(n_frames, int):
-            raise ValueError("n_frames must be a positive integer.")
+            raise ValueError("N_frames must be a positive integer.")
         
         # Load appropriate read noise and dark current from telescope
         dark_current = self.telescope.DARK_CURRENT
@@ -270,7 +270,7 @@ class LSS():
             The required exposure time in seconds for each source
         """
         if not (snr > 0):
-            raise ValueError("snr must be positive.")
+            raise ValueError("SNR must be positive.")
         # Load appropriate read noise and dark current from telescope
         dark_current = self.telescope.DARK_CURRENT.value
         read_noise = self.telescope.READ_NOISE.value
@@ -282,7 +282,7 @@ class LSS():
         
         if wave is not None:
             if not isinstance(wave, u.quantity.Quantity):
-                raise ValueError("wave must be a Quantity.")
+                raise ValueError("Wave must be a Quantity.")
             if wave.size > 1:
                 ind = [np.argmin(np.abs(self.telescope.WAVE_BINS - w)) for w in wave]
             else:
@@ -322,7 +322,7 @@ class LSS():
             The required number of frames for each source
         """
         if not (snr > 0):
-            raise ValueError("snr must be positive.")
+            raise ValueError("SNR must be positive.")
         
         # Get the required number of standard frames
         snr_per_frame = self.get_snr(self.lss_exposure, n_frames=1)
@@ -330,7 +330,7 @@ class LSS():
         
         if wave is not None:
             if not isinstance(wave, u.quantity.Quantity):
-                raise ValueError("wave must be a Quantity.")
+                raise ValueError("Wave must be a Quantity.")
             if wave.size > 1:
                 ind = [np.argmin(np.abs(self.telescope.WAVE_BINS - w)) for w in wave]
             else:
@@ -339,21 +339,52 @@ class LSS():
         
         return n_frames
     
-    def make_spectrum(self, source_rate, background_rate):
+    def make_spectrum(self, exptime=None, n_frames=1):
         '''
-        Create a simulated 1D spectrum including noise
+        Create simulated 1D count spectra including noise
+        
+        Parameters
+        ----------
+        exptime : Quantity
+            Exposure time.
+            Defaults to a standard exposure of 1800s.
+        
+        n_frames : int
+            Number of exposures to add. Defaults to 1.
+        
+        Returns
+        -------
+        count_spec : int array
+            
         '''
-        # TODO: make this
-        '''
-        UVEX = config.UVEX()
-        dark_counts = UVEX.DARK_CURRENT_LSS * exposure
-        spec = np.random.poisson(dark_counts + (binrate * exposure).value).astype(float)
-        # Add on read noise:
-        spec += np.random.normal(loc=0, scale=UVEX.READ_NOISE_LSS,size=spec.shape)
-        spec[spec<0] = 0
-        return np.floor(spec)
-        '''
-        return []
+        # Determine inputs
+        if exptime is None: exptime = self.lss_exposure
+        if not isinstance(exptime, u.quantity.Quantity):
+            raise ValueError("Exptime must be a Quantity.")
+        if not isinstance(n_frames, int):
+            raise ValueError("N_frames must be a positive integer.")
+        
+        # Trigger generation of count rates if necessary
+        if len(self.source_count_rate) < 1: self._calc_source_count_rate()
+        if len(self.background_count_rate) < 1: self._calc_background_count_rate()
+        
+        # Calculate count rate per detector row and get number of rows to coadd
+        row_rate = (self.source_count_rate / self.telescope.NPIX_LSS) + self.background_count_rate
+        n_rows = self.telescope.NPIX_LSS * n_frames
+        
+        # Generate simulated spectra
+        rng = np.random.default_rng()
+        count_spec = np.zeros(self.source_count_rate.shape)
+        for i in np.arange(n_rows):
+            # Apply dark current, read noise
+            spec = rng.poisson(((row_rate + self.telescope.DARK_CURRENT) * exptime).value).astype(float)
+            spec += rng.normal(loc=0, scale=self.telescope.READ_NOISE.value, size=spec.shape)
+            # Very approximate saturation level
+            spec[spec<0] = 0
+            spec[spec>12000] = 12000 
+            count_spec += np.floor(spec)
+            
+        return count_spec
     
     def set_source(self, source, regen=True):
         '''
