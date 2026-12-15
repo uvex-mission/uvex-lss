@@ -32,7 +32,7 @@ jobs:
       - name: Download and install CALDB
         run: |
           curl -L "https://www.uvex.caltech.edu/system/media_files/binaries/45/original/20261208_v1.0.0.zip?1796770731" -o ./20261208_v1.0.0.zip 
-          unzip ./20261208_v1.0.0.zip -d ./20261208_v1.0.0
+          unzip ./20261208_v1.0.0.zip .
           install_uvex_lss_caldb ./20261208_v1.0.0
 
       - name: Run Pytest
