@@ -405,7 +405,7 @@ class LSS():
             self.n_source = 1
             self.source_info = 'User-defined spectrum'
         elif isinstance(source, list) | isinstance(source, np.ndarray):
-            if isinstance(source[0], SourceSpectrum):
+            if all(isinstance(s, SourceSpectrum) for s in source):
                 # Directly assign list/array of spectra
                 self.source = source
                 self.n_source = len(source)
@@ -417,7 +417,9 @@ class LSS():
                 if (self.n_obstime > 1) and (self.n_obstime != self.n_source):
                     warnings.warn("Incompatible number of obs times for this number of sources; resetting to default obs times")
                     self.set_obstime(self.default_obstime, regen=False)
-            self.source_info = 'User-defined spectra'
+                self.source_info = 'User-defined spectra'
+            else:
+                raise ValueError("Source must be a synphot SourceSpectrum (or list thereof)")
         else:
             raise ValueError("Source must be a synphot SourceSpectrum (or list thereof)")
 
@@ -443,7 +445,7 @@ class LSS():
             raise ValueError("Coordinate must be a `SkyCoord` object.")
         if coordinate.size > 1 and self.n_source > 1 and coordinate.size != self.n_source:
                 raise ValueError("Length of coordinate must be 1 or equal to number of sources.")
-        if coordinate.size > 1 and self.n_obstime > 1 and coordinate.size != self.n_source:
+        if coordinate.size > 1 and self.n_obstime > 1 and coordinate.size != self.n_obstime:
                 raise ValueError("Length of coordinate must be 1 or equal to number of obs times.")
         self.coord = coordinate
         self.n_coord = coordinate.size
