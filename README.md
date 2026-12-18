@@ -34,7 +34,7 @@ version of the code.
 > cd uvex-lss
 ```
 
-It may be a good idea to create a standalone python environment for the UVEX LSS simulator (this can also be shared with the UVEX ETC without issues). We'll assume here that you're using conda.
+It may be a good idea to create a standalone python environment for the UVEX LSS simulator (this can also be shared with the UVEX Imager ETC without issues). We'll assume here that you're using conda.
 
 ```
 > conda create --name uvex-etc python=3.12
