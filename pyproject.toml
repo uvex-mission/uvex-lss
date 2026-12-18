@@ -35,6 +35,7 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/uvex-mission/uvex-lss"
+Documentation = "https://uvex-lss.readthedocs.io/en/latest/"
 
 [project.scripts]
 install_uvex_lss_caldb = "uvex_lss_sim.uvex_lss:install_uvex_lss_caldb"
