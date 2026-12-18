@@ -17,18 +17,18 @@ The :class:`~uvex_lss_sim.uvex_lss_sim.LSS` object can be initialized with a coo
  
     from uvex_lss_sim.uvex_lss_sim import LSS
 
-    # A single 24th AB-magnitude source, observed at a chosen 
+    # A single 16th AB-magnitude source with a flat spectrum, observed at a chosen 
     # sky position and time (used to compute background rates).
-    source = 24.0 * u.ABmag
+    source = SourceSpectrum(ConstFlux1D, amplitude=16. * u.ABmag)
     coord = SkyCoord(120.0, 15.0, unit=u.deg, frame="galactic")
     obstime = Time("2030-06-01 09:00:00")
-
-    etc = ETC(
+    
+    lss = LSS(
         source=source,
         coordinate=coord,
         obstime=obstime
     )
-    etc.get_info()
+    lss.get_info()
 
 If the coordinate or observation time are not set, they will default to values that produce a fairly typical sky background.
 
